@@ -851,8 +851,8 @@ extension CustomProxyExt on CustomProxy {
           valueOf(ProxyField.pluginHttpUpgrade) == true,
     ProxyField.pluginEchConfig || ProxyField.pluginEchQueryServerName =>
       _readsPluginOption(field) && valueOf(ProxyField.pluginEch) == true,
-    ProxyField.protocolParam || ProxyField.obfsParam =>
-      type == 'ssr' || type == 'macc',
+    ProxyField.protocolParam ||
+    ProxyField.obfsParam => type == 'ssr' || type == 'macc',
     ProxyField.obfsMode ||
     ProxyField.obfsHost ||
     ProxyField.version => type == 'snell',
