@@ -69,7 +69,7 @@ fi
 if [[ -z "$existing" ]]; then
   gh release create "$tag" --repo "$GH_REPO" --draft --verify-tag \
     --title "FlClash $UPSTREAM_TAG with MACC" --notes-file - <<EOF
-Based on [upstream FlClash $UPSTREAM_TAG](https://github.com/chen08209/FlClash/releases/tag/$UPSTREAM_TAG).
+Based on [upstream FlClash $UPSTREAM_TAG](https://github.com/concord-net/FlClash/releases/tag/$UPSTREAM_TAG).
 Includes MACC support. [GitHub Actions build](https://github.com/$GH_REPO/actions/runs/$SOURCE_RUN).
 
 - macOS Apple Silicon and Intel (DMG)

@@ -26,8 +26,10 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.50.0'
-  GO_VERSION: '1.27.1'
+  FLUTTER_VERSION: '3.50.2'
+  GO_VERSION: '1.27.3'
+  LLVM_MINGW_VERSION: '20261104'
+  LLVM_MINGW_SHA256: 7d7f8387a8706639b0b47a629d6e23f8b3ef9acce67e9832b8cd4c5bb2816eab
   NDK_VERSION: r28c
   MACC_ANDROID_CERT_SHA256: e7e71378783e9aaa5e61a0651aeac37cdcb9e139a3ddb56b83671f7733ab66b3
 
@@ -49,6 +51,7 @@ jobs:
           - platform: windows
             arch: amd64
             runner: windows-2022
+            flutter-channel: master
           - platform: windows
             arch: arm64
             runner: windows-11-arm
@@ -104,7 +107,28 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: core/go.sum
+          cache-dependency-path: concord/crates/tsnet/go/go.sum
+
+      - name: Install NASM and configure LLVM
+        if: matrix.platform == 'windows' && matrix.arch == 'amd64'
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y > /dev/null
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+
+      - name: Set up llvm-mingw
+        if: matrix.platform == 'windows' && matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-aarch64"
+          $zip = "$env:RUNNER_TEMP\$name.zip"
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:LLVM_MINGW_SHA256) { throw "llvm-mingw checksum mismatch" }
+          tar -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\$name\bin"
+          Add-Content $env:GITHUB_PATH 'C:\Program Files\LLVM\bin'
 
       - uses: subosito/flutter-action@v2
         with:
@@ -166,7 +190,7 @@ jobs:
       - name: Fetch the pinned CA bundle
         shell: bash
         run: |
-          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          bundle=concord/assets/ca-certificates.crt
           curl -fsSL --retry 3 -o "$bundle" https://curl.se/ca/cacert-2026-09-25.pem
           echo "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505  $bundle" | sha256sum -c -
 
@@ -180,14 +204,11 @@ jobs:
             exit 1
           fi
           umask 077
-          printf '%s' "$MACC_SALT" > core/Clash.Meta/adapter/outbound/macc-default.salt
-          cd core/Clash.Meta
-          MACC_RELEASE_SALT_CHECK="$MACC_SALT" CGO_ENABLED=0 go test ./adapter/outbound -run '^TestEmbeddedMaccMatchesReleaseSecret$' -count=1
+          printf '%s' "$MACC_SALT" > concord/crates/proxy/src/ssr/macc-default.salt
 
       - name: Build package
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-          FLUTTER_MACOS_ARM64_ONLY: ${{ matrix.platform == 'macos' && matrix.arch == 'arm64' }}
           UPSTREAM_TAG: ${{ inputs.upstream_tag }}
         shell: bash
         run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --env stable --tag "$UPSTREAM_TAG" -v

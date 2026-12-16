@@ -12,9 +12,8 @@ breaks. For example, with GitHub CLI and a privately held file:
 gh secret set MACC_SALT --repo OWNER/FlClash < /path/to/macc.salt
 ```
 
-The placeholder `core/Clash.Meta/adapter/outbound/macc-default.salt` is empty in
-source control. The packaging job replaces it in its temporary checkout and
-verifies the embedded value before packaging. Builds made without that step
+The placeholder `concord/crates/proxy/src/ssr/macc-default.salt` is empty in
+source control. The packaging job fills it in its build checkout. Builds made without that step
 continue to require an explicit salt.
 
 At runtime `MIHOMO_MACC_SALT` takes precedence, followed by `macc.salt` in the
