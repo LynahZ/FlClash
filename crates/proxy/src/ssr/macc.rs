@@ -174,17 +174,18 @@ mod tests {
             Some(("127.0.0.1".into(), 10808))
         );
         for server in [
-            "test-9d9abd690137c79d97ca800bf0cb565b.my-relay.example.test",
-            "test-my-relay.example.test-9d9abd690137c79d97ca800bf0cb565b",
+            "test-4671ada0ed9b79e613e2fb6b98786457.my-relay.example.test",
+            "test-my-relay.example.test-c825c3f43baff01a0ae2d63da701a5e2",
         ] {
             assert_eq!(
                 decode_endpoint(server, parameter, salt),
-                Some(("127.0.0.1".into(), 10808))
+                Some(("127.0.0.1".into(), 10808)),
+                "{server}"
             );
         }
         assert_eq!(
             decode_endpoint(
-                "test-relay.example.test-MDEyMzQ1Njc4OWFiY2RlZp7XBwB6JpvsfRpji1LT4Go=",
+                "test-relay.example.test-MDEyMzQ1Njc4OWFiY2RlZuuU+St2XyVyrFgWvgBEWaU=",
                 parameter,
                 salt
             ),
