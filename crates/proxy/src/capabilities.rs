@@ -26,7 +26,7 @@ fn minimal(kind: &str) -> Value {
             "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             "ip": "10.0.0.2"
         }),
-        "ssr" => json!({
+        "ssr" | "macc" => json!({
             "cipher": "aes-128-cfb", "password": "p", "obfs": "plain", "protocol": "origin"
         }),
         "snell" => json!({"psk": "p"}),

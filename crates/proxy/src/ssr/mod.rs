@@ -1,6 +1,7 @@
 mod chacha;
 mod chain;
 mod cipher;
+mod macc;
 mod obfs;
 mod protocol;
 mod stream;
@@ -111,6 +112,15 @@ impl Opener for SsrUdp {
         pkt.consume(used);
         Ok(addr)
     }
+}
+
+pub(crate) fn build_macc(
+    def: &ProxyDef,
+    opts: &SsrOpts,
+    ctx: &BuildCtx,
+) -> Result<Arc<dyn Outbound>, BuildError> {
+    let decoded = macc::decode_options(opts, ctx)?;
+    build(def, &decoded, ctx)
 }
 
 pub(crate) fn build(

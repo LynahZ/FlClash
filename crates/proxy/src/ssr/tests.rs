@@ -190,6 +190,38 @@ async fn round_trip(combo: &Combo, params: (&str, &str), udp: bool) {
     datagrams.abort();
 }
 
+#[tokio::test]
+async fn macc_round_trips_over_the_existing_ssr_transport() {
+    let (listener, socket) = same_port_listeners().await;
+    let port = listener.local_addr().unwrap().port();
+    let combo = Combo {
+        cipher: "rc4-md5",
+        obfs: "http_simple",
+        protocol: "auth_aes128_md5",
+    };
+    let params = ("example.test", "12345:test-key");
+    let fixture = fixture(port, &combo, params);
+    let tcp = tokio::spawn(serve_tcp(listener, fixture.clone()));
+    let datagrams = tokio::spawn(serve_udp(socket, fixture));
+    let mut value = proxy(port, &combo, params);
+    value["type"] = json!("macc");
+    value["server"] = json!("test-9d9abd690137c79d97ca800bf0cb565b.relay.example.test");
+    let ProxyParse::Ok(def) =
+        parse_proxy(value.as_object().unwrap(), &Capabilities::full()).unwrap()
+    else {
+        panic!("MACC profile was not accepted");
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let home = concord_platform::HomeDir::new(dir.path());
+    home.write_atomic("macc.salt", b"test-salt\r\n").unwrap();
+    let outbound = crate::build_outbound(&def, &ctx().with_home(Arc::new(home))).unwrap();
+    let env = test_env();
+    echo(&env, &*outbound, 4096).await;
+    udp_echo(&env, &*outbound).await;
+    tcp.abort();
+    datagrams.abort();
+}
+
 const OBFS: [&str; 6] = [
     "plain",
     "http_simple",

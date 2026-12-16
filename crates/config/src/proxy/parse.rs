@@ -43,6 +43,7 @@ pub const T1_PROXY_TYPES: &[&str] = &[
     "openvpn",
     "hysteria",
     "ssr",
+    "macc",
     "snell",
     "mieru",
     "ssh",
@@ -211,7 +212,8 @@ fn parse_typed(
         "masque" => ProxyKind::Masque(Box::new(masque::parse(f)?)),
         "openvpn" => ProxyKind::OpenVpn(Box::new(super::openvpn::parse(f)?)),
         "hysteria" => ProxyKind::Hysteria(Box::new(parse_hysteria(f, caps)?)),
-        "ssr" => ProxyKind::Ssr(parse_ssr(f)?),
+        "ssr" => ProxyKind::Ssr(parse_ssr(f, false)?),
+        "macc" => ProxyKind::Macc(parse_ssr(f, true)?),
         "snell" => ProxyKind::Snell(parse_snell(f)?),
         "mieru" => ProxyKind::Mieru(parse_mieru(f)?),
         "ssh" => ProxyKind::Ssh(parse_ssh(f)?),
@@ -522,17 +524,34 @@ fn parse_hysteria(f: &mut Fields<'_>, caps: &Capabilities) -> R<HysteriaOpts> {
     })
 }
 
-fn parse_ssr(f: &mut Fields<'_>) -> R<SsrOpts> {
-    let (server, port) = server_port(f)?;
+fn parse_ssr(f: &mut Fields<'_>, macc: bool) -> R<SsrOpts> {
+    let server = f.req_string("server")?;
+    let port = if macc {
+        f.loose("port", 0u16)?
+    } else {
+        f.req_u16("port")?
+    };
+    let mut obfs_param = f.string("obfs-param")?;
+    let mut protocol_param = f.string("protocol-param")?;
+    if macc {
+        let legacy_obfs = f.string("obfsparam")?;
+        let legacy_protocol = f.string("protocolparam")?;
+        if obfs_param.is_empty() {
+            obfs_param = legacy_obfs;
+        }
+        if protocol_param.is_empty() {
+            protocol_param = legacy_protocol;
+        }
+    }
     Ok(SsrOpts {
         server,
         port,
         password: f.req_string("password")?,
         cipher: f.req_string("cipher")?,
         obfs: f.req_string("obfs")?,
-        obfs_param: f.string("obfs-param")?,
+        obfs_param,
         protocol: f.req_string("protocol")?,
-        protocol_param: f.string("protocol-param")?,
+        protocol_param,
     })
 }
 
@@ -646,6 +665,24 @@ mod tests {
     fn texts(def: &ProxyDef) -> Vec<String> {
         let ignored = def.ignored.iter().map(ToString::to_string);
         ignored.chain(crate::proxy::proxy_notes(def)).collect()
+    }
+
+    #[test]
+    fn macc_profile_accepts_legacy_parameters_and_an_implicit_port() {
+        let proxy = def(json!({
+            "name": "encrypted", "type": "macc", "server": "test-1234.relay.example.test",
+            "password": "test-password", "cipher": "rc4-md5",
+            "obfs": "http_simple", "obfsparam": "legacy.example",
+            "protocol": "auth_aes128_md5", "protocol-param": "canonical",
+            "protocolparam": "legacy"
+        }));
+        assert!(proxy.ignored.is_empty());
+        let ProxyKind::Macc(opts) = proxy.kind else {
+            panic!("expected MACC");
+        };
+        assert_eq!(opts.port, 0);
+        assert_eq!(opts.obfs_param, "legacy.example");
+        assert_eq!(opts.protocol_param, "canonical");
     }
 
     fn def(value: Value) -> ProxyDef {
