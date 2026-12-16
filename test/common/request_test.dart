@@ -263,6 +263,19 @@ void main() {
     const api = 'api.github.com/repos/$repository/releases';
     const feed = 'github.com/$repository/releases.atom';
 
+    test('stable detects a newer fork release', () async {
+      final request = requestAnswering({
+        '$api/latest': () => json({'tag_name': 'v1.2.4-macc'}),
+      });
+      expect(
+        (await request.checkForUpdate(
+          UpdateChannel.stable,
+          installedVersion: '1.2.3',
+        ))?['tag_name'],
+        'v1.2.4-macc',
+      );
+    });
+
     test('stable reads only the latest release', () async {
       final request = requestAnswering({
         '$api/latest': () => json({'tag_name': 'v1.2.0'}),

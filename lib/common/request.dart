@@ -113,7 +113,9 @@ class Request {
     required String installedVersion,
   }) async {
     final release = await newestRelease(channel);
-    final remote = ReleaseVersion.tryParse(release['tag_name'] as String);
+    final remote = ReleaseVersion.tryParse(
+      updateVersionTag(release['tag_name'] as String),
+    );
     final installed = installedReleaseVersion(installedVersion);
     return remote != null && remote > installed ? release : null;
   }
@@ -170,8 +172,12 @@ class Request {
     throw const FormatException('No release in the feed');
   }
 
-  Iterable<String> _candidates(Iterable<String> tags) =>
-      releaseTagsNewestFirst(tags).where(namesReleaseFiles);
+  Iterable<String> _candidates(Iterable<String> tags) {
+    final byVersion = {for (final tag in tags) updateVersionTag(tag): tag};
+    return releaseTagsNewestFirst(
+      byVersion.keys,
+    ).map((version) => byVersion[version]!).where(namesReleaseFiles);
+  }
 
   bool _namesChecksums(List<dynamic> assets, String tag) {
     final name = updateChecksumsName(tag);

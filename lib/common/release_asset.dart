@@ -96,9 +96,14 @@ SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
   };
 }
 
+final _maccReleaseTag = RegExp(r'^v?\d+\.\d+\.\d+-macc$');
+
+String updateVersionTag(String tag) =>
+    _maccReleaseTag.hasMatch(tag) ? tag.substring(0, tag.length - 5) : tag;
+
 String updateAssetName(String tag, SelfUpdateAsset asset) {
   return releaseAssetName(
-    version: releaseVersionOfTag(tag),
+    version: releaseVersionOfTag(updateVersionTag(tag)),
     os: asset.os,
     arch: asset.arch,
     form: asset.form,
@@ -109,9 +114,10 @@ String updateAssetName(String tag, SelfUpdateAsset asset) {
 /// False for a tag such as `nightly`, `v1.2.0-beta-1` or a stable rebuild
 /// `v1.2.0+1`, which no release file can be named after.
 bool namesReleaseFiles(String tag) =>
-    _version.hasMatch(releaseVersionOfTag(tag));
+    _version.hasMatch(releaseVersionOfTag(updateVersionTag(tag)));
 
 String updateChecksumsName(String tag) {
+  if (_maccReleaseTag.hasMatch(tag)) return 'SHA256SUMS';
   return releaseChecksumsName(releaseVersionOfTag(tag));
 }
 
