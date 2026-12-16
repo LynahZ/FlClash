@@ -17,10 +17,15 @@ val releaseStoreFile = file("keystore.jks")
 val releaseStorePassword = localProperties.getProperty("storePassword")
 val releaseKeyAlias = localProperties.getProperty("keyAlias")
 val releaseKeyPassword = localProperties.getProperty("keyPassword")
+val isMaccRelease = providers.environmentVariable("FLCLASH_MACC_ANDROID_RELEASE")
+    .orNull == "true"
 val hasReleaseSigning = releaseStoreFile.exists() &&
     releaseStorePassword != null &&
     releaseKeyAlias != null &&
     releaseKeyPassword != null
+require(!isMaccRelease || hasReleaseSigning) {
+    "A MACC release requires a configured signing key."
+}
 
 android {
     namespace = "com.follow.clash"
@@ -44,6 +49,9 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStoreFile
+                if (isMaccRelease) {
+                    storeType = "PKCS12"
+                }
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -68,6 +76,9 @@ android {
             isShrinkResources = true
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+                if (isMaccRelease) {
+                    applicationIdSuffix = ".macc"
+                }
             } else {
                 signingConfig = signingConfigs.getByName("debug")
                 applicationIdSuffix = ".dev"

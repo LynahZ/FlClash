@@ -241,6 +241,7 @@ extension ProxyExt on Proxy {
 const customProxyTypes = [
   'ss',
   'ssr',
+  'macc',
   'socks5',
   'http',
   'vmess',
@@ -514,6 +515,7 @@ extension CustomProxyExt on CustomProxy {
 
   Set<String> get requiredKeys => switch (type) {
     'ss' => const {'server', 'port', 'password', 'cipher'},
+    'macc' => const {'server', 'password', 'cipher', 'obfs', 'protocol'},
     'ssr' => const {'server', 'port', 'password', 'cipher', 'obfs', 'protocol'},
     'vmess' => const {'server', 'port', 'uuid', 'alterId', 'cipher'},
     'vless' => const {'server', 'port', 'uuid'},
@@ -541,7 +543,7 @@ extension CustomProxyExt on CustomProxy {
   ({List<ProxyField> fields, List<ProxyField> account}) get _protocol =>
       switch (type) {
         'ss' => const (fields: [.cipher, .password], account: [.password]),
-        'ssr' => const (
+        'ssr' || 'macc' => const (
           fields: [.cipher, .protocol, .obfs, .password],
           account: [.password],
         ),
@@ -849,7 +851,8 @@ extension CustomProxyExt on CustomProxy {
           valueOf(ProxyField.pluginHttpUpgrade) == true,
     ProxyField.pluginEchConfig || ProxyField.pluginEchQueryServerName =>
       _readsPluginOption(field) && valueOf(ProxyField.pluginEch) == true,
-    ProxyField.protocolParam || ProxyField.obfsParam => type == 'ssr',
+    ProxyField.protocolParam || ProxyField.obfsParam =>
+      type == 'ssr' || type == 'macc',
     ProxyField.obfsMode ||
     ProxyField.obfsHost ||
     ProxyField.version => type == 'snell',
@@ -1018,7 +1021,7 @@ extension CustomProxyExt on CustomProxy {
   List<String> choicesOf(ProxyField field) => switch (field) {
     ProxyField.cipher => switch (type) {
       'ss' => _ssCiphers,
-      'ssr' => _ssrCiphers,
+      'ssr' || 'macc' => _ssrCiphers,
       'vmess' => const [
         'auto',
         'aes-128-gcm',
@@ -1031,7 +1034,7 @@ extension CustomProxyExt on CustomProxy {
       _ => const [],
     },
     ProxyField.protocol => switch (type) {
-      'ssr' => const [
+      'ssr' || 'macc' => const [
         'origin',
         'auth_sha1_v4',
         'auth_aes128_md5',
@@ -1043,7 +1046,7 @@ extension CustomProxyExt on CustomProxy {
       _ => const [],
     },
     ProxyField.obfs => switch (type) {
-      'ssr' => const [
+      'ssr' || 'macc' => const [
         'plain',
         'http_simple',
         'http_post',

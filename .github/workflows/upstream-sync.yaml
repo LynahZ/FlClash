@@ -1,0 +1,232 @@
+name: Sync upstream stable release
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate the merge without publishing
+        type: boolean
+        default: false
+      package_current:
+        description: Package the fork even when the latest release is already synced
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-stable-sync
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'LynahZ/FlClash' &&
+      (github.ref_name == github.event.repository.default_branch ||
+        (github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      candidate: ${{ steps.merge.outputs.candidate }}
+      revision: ${{ steps.merge.outputs.revision }}
+      upstream_tag: ${{ steps.merge.outputs.tag }}
+      needs_release: ${{ steps.merge.outputs.needs_release }}
+      build_version: ${{ steps.version.outputs.build_version }}
+      android_version_code: ${{ steps.version.outputs.android_version_code }}
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
+
+      - name: Merge upstream release and its pinned core
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --test .github/scripts/select-upstream-release.test.js
+          upstream_releases="$RUNNER_TEMP/upstream-releases.json"
+          fork_releases="$RUNNER_TEMP/fork-releases.json"
+          gh api --paginate --slurp 'repos/concord-net/FlClash/releases?per_page=100' > "$upstream_releases"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$fork_releases"
+          tag=$(node .github/scripts/select-upstream-release.js "$upstream_releases" "$fork_releases")
+          if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The latest upstream release has an unexpected tag."
+            exit 1
+          fi
+          git fetch --no-tags https://github.com/concord-net/FlClash.git "refs/tags/$tag"
+          release=$(git rev-parse 'FETCH_HEAD^{commit}')
+          bash .github/scripts/prepare-upstream-sync.sh "$release" "$tag" \
+            https://github.com/concord-net/concord.git "$RUNNER_TEMP/upstream-sync"
+          if [[ -f "$RUNNER_TEMP/upstream-sync/application.bundle" ]]; then
+            echo 'candidate=true' >> "$GITHUB_OUTPUT"
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          published=$(jq -r --arg tag "$tag-macc" 'flatten | .[] | select(.tag_name == $tag and .draft == false) | .id' "$fork_releases")
+          if [[ -z "$published" ]]; then
+            echo 'needs_release=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install native build dependencies for the Concord tests
+        if: steps.merge.outputs.candidate == 'true' || steps.merge.outputs.needs_release == 'true' || github.event_name != 'schedule'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libclang-dev ninja-build
+
+      - name: Verify MACC and run core tests
+        if: steps.merge.outputs.candidate == 'true' || steps.merge.outputs.needs_release == 'true' || github.event_name != 'schedule'
+        shell: bash
+        run: |
+          git submodule update --init -- concord
+          cd concord
+          cargo test --locked -p concord-config -p concord-proxy macc | tee "$RUNNER_TEMP/macc-tests.log"
+          grep -F 'test proxy::parse::tests::macc_profile_accepts_legacy_parameters_and_an_implicit_port ... ok' "$RUNNER_TEMP/macc-tests.log"
+          grep -F 'test ssr::macc::tests::macc_decodes_legacy_hex_and_iv_prefixed_cbc ... ok' "$RUNNER_TEMP/macc-tests.log"
+          grep -F 'test ssr::tests::macc_round_trips_over_the_existing_ssr_transport ... ok' "$RUNNER_TEMP/macc-tests.log"
+
+      - name: Read the upstream version name and code from the ARM64 APK
+        id: version
+        if: >-
+          !inputs.dry_run &&
+          (steps.merge.outputs.candidate == 'true' || steps.merge.outputs.needs_release == 'true' ||
+            inputs.package_current)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.merge.outputs.tag }}
+        run: |
+          version=${UPSTREAM_TAG#v}
+          url=$(gh api "repos/concord-net/FlClash/releases/tags/$UPSTREAM_TAG" |
+            jq -r --arg version "$version" '
+              .assets as $assets |
+              first([
+                "FlClash-\($version)-android-arm64.apk",
+                "FlClash-dev-\($version)-android-arm64.apk",
+                "FlClash-\($version)-android-arm64-v8a.apk"
+              ][] as $name | $assets[] | select(.name == $name) | .browser_download_url)
+            ')
+          if [[ -z "$url" ]]; then
+            echo "::error::No upstream ARM64 APK found for $UPSTREAM_TAG."
+            exit 1
+          fi
+          apk="$RUNNER_TEMP/upstream-arm64.apk"
+          curl -fsSL --retry 3 -o "$apk" "$url"
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          metadata=$("$aapt" dump badging "$apk")
+          package=$(sed -n '/^package: /p' <<< "$metadata")
+          upstream_code=$(sed -n "s/^package: .* versionCode='\([0-9]\{1,10\}\)' .*/\1/p" <<< "$package")
+          if [[ "$package" != *" versionName='$version'"* || ! "$upstream_code" =~ ^[1-9][0-9]{0,9}$ ]] ||
+            ((upstream_code <= 2000 || upstream_code > 2100000000)); then
+            echo "::error::Unexpected Android version metadata in the upstream $UPSTREAM_TAG APK."
+            exit 1
+          fi
+          echo "$package"
+          # Flutter's ARM64 split adds 2000 to the common build number.
+          echo "build_version=$version+$((upstream_code - 2000))" >> "$GITHUB_OUTPUT"
+          echo "android_version_code=$upstream_code" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.merge.outputs.candidate == 'true' && !inputs.dry_run
+        with:
+          name: upstream-sync-bundles
+          path: ${{ runner.temp }}/upstream-sync/*.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.candidate == 'true' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-sync-bundles
+          path: ${{ runner.temp }}/upstream-sync
+
+      - name: Publish the validated app and core commits atomically
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+        run: |
+          bundles="$RUNNER_TEMP/upstream-sync"
+          git fetch --no-tags "$bundles/application.bundle" HEAD:refs/sync/application
+          if [[ "$HAS_SYNC_TOKEN" != true ]] &&
+            ! git diff --quiet HEAD refs/sync/application -- .github/workflows; then
+            echo "::error::The release changes workflows. Set UPSTREAM_SYNC_TOKEN with Contents and Workflows write access to this fork."
+            exit 1
+          fi
+          refs=("refs/sync/application:refs/heads/$DEFAULT_BRANCH")
+          if [[ -f "$bundles/core.bundle" ]]; then
+            git fetch --no-tags "$bundles/core.bundle" HEAD:refs/sync/core
+            refs+=(refs/sync/core:refs/heads/macc-concord)
+          fi
+          git push --atomic origin "${refs[@]}"
+
+  package:
+    needs: [prepare, publish]
+    if: >-
+      !cancelled() && !inputs.dry_run && needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' ||
+        (needs.prepare.outputs.candidate != 'true' &&
+          (needs.prepare.outputs.needs_release == 'true' || inputs.package_current)))
+    uses: ./.github/workflows/package-macc.yaml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      upstream_tag: ${{ needs.prepare.outputs.upstream_tag }}
+      build_version: ${{ needs.prepare.outputs.build_version }}
+      android_version_code: ${{ needs.prepare.outputs.android_version_code }}
+    secrets:
+      KEYSTORE: ${{ secrets.MACC_ANDROID_KEYSTORE }}
+      SIGNING_PASSWORD: ${{ secrets.MACC_ANDROID_KEYSTORE_PASSWORD }}
+      MACC_SALT: ${{ secrets.MACC_SALT }}
+
+  release:
+    needs: [prepare, package]
+    if: >-
+      !cancelled() && needs.package.result == 'success' && needs.prepare.outputs.needs_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/publish-macc-release.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: FlClash-MACC-*
+          path: ${{ runner.temp }}/macc-artifacts
+
+      - name: Publish verified installation packages to the fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.upstream_tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+          SOURCE_RUN: ${{ github.run_id }}
+        run: |
+          bash .github/scripts/publish-macc-release.sh "$RUNNER_TEMP/macc-artifacts" "$RUNNER_TEMP/macc-release"
