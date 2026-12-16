@@ -61,8 +61,6 @@ fn decode_endpoint(server: &str, parameter: &str, salt: &str) -> Option<(String,
         return None;
     }
     if let Some((payload, domain)) = rest.split_once('.')
-        && !payload.is_empty()
-        && payload.bytes().all(|byte| byte.is_ascii_hexdigit())
         && let Some(endpoint) = decode_payload(domain, payload, parameter, salt)
     {
         return Some(endpoint);
@@ -183,14 +181,16 @@ mod tests {
                 "{server}"
             );
         }
-        assert_eq!(
-            decode_endpoint(
-                "test-relay.example.test-MDEyMzQ1Njc4OWFiY2RlZuuU+St2XyVyrFgWvgBEWaU=",
-                parameter,
-                salt
-            ),
-            Some(("127.0.0.1".into(), 20808))
-        );
+        for server in [
+            "test-relay.example.test-MDEyMzQ1Njc4OWFiY2RlZuuU+St2XyVyrFgWvgBEWaU=",
+            "test-MDEyMzQ1Njc4OWFiY2RlZuuU+St2XyVyrFgWvgBEWaU=.relay.example.test",
+        ] {
+            assert_eq!(
+                decode_endpoint(server, parameter, salt),
+                Some(("127.0.0.1".into(), 20808)),
+                "{server}"
+            );
+        }
         assert_eq!(
             decode_endpoint("test-relay.example.test-0000", parameter, salt),
             None
