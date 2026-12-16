@@ -73,6 +73,33 @@ void main() {
     );
   });
 
+  test('fork release tags use upstream version names and fork checksums', () {
+    final asset = selfUpdateAssetFor(Abi.androidArm64, replaceable: false)!;
+    expect(
+      updateAssetName('v0.9.6-macc', asset),
+      'FlClash-0.9.6-android-arm64.apk',
+    );
+    expect(updateChecksumsName('v0.9.6-macc'), 'SHA256SUMS');
+    expect(
+      releaseAssetUri(
+        'v0.9.6-macc',
+        updateAssetName('v0.9.6-macc', asset),
+      ).host,
+      'github.com',
+    );
+    expect(
+      releaseAssetUri(
+        'v0.9.6-macc',
+        updateAssetName('v0.9.6-macc', asset),
+      ).path,
+      '/LynahZ/FlClash/releases/download/v0.9.6-macc/FlClash-0.9.6-android-arm64.apk',
+    );
+  });
+
+  test('a test runner outside an app bundle has nothing to replace', () {
+    expect(selfUpdateAsset, isNull);
+  });
+
   group('releaseChecksum', () {
     const digest =
         'ff6a953c0f5c12e6bdc97b49428b565b64c4a62d85e50081823ba297407529b1';
