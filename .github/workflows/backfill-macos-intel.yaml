@@ -1,0 +1,141 @@
+name: Add Intel macOS package to a MACC release
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Published upstream version to backfill (v0.9.6)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macc-intel-backfill-${{ inputs.upstream_tag }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'LynahZ/FlClash' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.version.outputs.revision }}
+      build_version: ${{ steps.version.outputs.build_version }}
+      android_version_code: ${{ steps.version.outputs.android_version_code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the published release commit and upstream version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.upstream_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == v0.9.6 ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG-macc" |
+            jq -e '.draft == false and .prerelease == false' > /dev/null
+          git fetch --no-tags origin "refs/tags/$TAG-macc"
+          revision=$(git rev-parse 'FETCH_HEAD^{commit}')
+          [[ "$revision" == 3095513b1f56bd3e9a6ef3455da0623b9448973c ]]
+          version=${TAG#v}
+          url=$(gh api "repos/concord-net/FlClash/releases/tags/$TAG" |
+            jq -er --arg version "$version" '
+              .assets as $assets |
+              first(["FlClash-\($version)-android-arm64.apk",
+                     "FlClash-dev-\($version)-android-arm64.apk",
+                     "FlClash-\($version)-android-arm64-v8a.apk"][] as $name |
+                $assets[] | select(.name == $name) | .browser_download_url)')
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/upstream.apk" "$url"
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          package=$("$aapt" dump badging "$RUNNER_TEMP/upstream.apk" | sed -n '/^package: /p')
+          code=$(sed -n "s/^package: .* versionCode='\([0-9]\{1,10\}\)' .*/\1/p" <<< "$package")
+          [[ "$package" == *" versionName='$version'"* && "$code" =~ ^[1-9][0-9]{0,9}$ ]]
+          ((code > 2000 && code <= 2100000000))
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "build_version=$version+$((code - 2000))" >> "$GITHUB_OUTPUT"
+          echo "android_version_code=$code" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: prepare
+    uses: ./.github/workflows/package-macc.yaml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      upstream_tag: ${{ inputs.upstream_tag }}
+      build_version: ${{ needs.prepare.outputs.build_version }}
+      android_version_code: ${{ needs.prepare.outputs.android_version_code }}
+      macos_intel_only: true
+    secrets:
+      MACC_SALT: ${{ secrets.MACC_SALT }}
+
+  upload:
+    needs: [prepare, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FlClash-MACC-macos-amd64
+          path: ${{ runner.temp }}/intel
+      - name: Verify and add the Intel DMG and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.upstream_tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          release="$TAG-macc"
+          asset="FlClash-$version-macos-amd64.dmg"
+          artifact="$RUNNER_TEMP/intel"
+          stage="$RUNNER_TEMP/backfill"
+          mkdir -p "$stage"
+          name=$(jq -er --arg revision "$REVISION" --arg version "$version" '
+            .artifacts |
+            if length != 1 then error("Expected one artifact") else .[0] end |
+            if .os != "macos" or .arch != "amd64" or .form != null or
+               .commit != $revision or .version != $version or
+               (.name | test("^FlClash-[A-Za-z0-9.-]+\\.dmg$") | not)
+            then error("Unexpected Intel artifact metadata") else .name end' "$artifact/manifest.json")
+          digest=$(jq -er '.artifacts[0].sha256' "$artifact/manifest.json")
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          cp -- "$artifact/$name" "$stage/$asset"
+          printf '%s  %s\n' "$digest" "$asset" > "$stage/check"
+          (cd "$stage" && sha256sum --check --strict check)
+          release_info=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release")
+          has_sums=$(jq -r '[.assets[] | select(.name == "SHA256SUMS")] | length' <<< "$release_info")
+          has_backup=$(jq -r '[.assets[] | select(.name == "SHA256SUMS.pre-intel")] | length' <<< "$release_info")
+          has_asset=$(jq -r --arg name "$asset" '[.assets[] | select(.name == $name)] | length' <<< "$release_info")
+          [[ "$has_sums" -le 1 && "$has_backup" -le 1 && "$has_asset" -le 1 ]]
+          if [[ "$has_sums" == 1 ]]; then
+            gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$stage"
+          elif [[ "$has_backup" == 1 ]]; then
+            gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.pre-intel --dir "$stage"
+            cp "$stage/SHA256SUMS.pre-intel" "$stage/SHA256SUMS"
+          else
+            echo "::error::The release checksum file and its backup are missing."
+            exit 1
+          fi
+          if [[ "$has_backup" == 0 ]]; then
+            cp "$stage/SHA256SUMS" "$stage/SHA256SUMS.pre-intel"
+            gh release upload "$release" --repo "$GITHUB_REPOSITORY" "$stage/SHA256SUMS.pre-intel"
+          fi
+          if [[ "$has_asset" == 1 ]]; then
+            mkdir -p "$stage/existing"
+            gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$stage/existing"
+            digest=$(sha256sum "$stage/existing/$asset" | cut -d ' ' -f1)
+            remote=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // empty' <<< "$release_info")
+            [[ -z "$remote" || "$remote" == "sha256:$digest" ]]
+          fi
+          awk -v asset="$asset" '$2 != asset && $2 != "*"asset' "$stage/SHA256SUMS" > "$stage/SHA256SUMS.new"
+          printf '%s  %s\n' "$digest" "$asset" >> "$stage/SHA256SUMS.new"
+          mv "$stage/SHA256SUMS.new" "$stage/SHA256SUMS"
+          if [[ "$has_asset" == 0 ]]; then
+            gh release upload "$release" --repo "$GITHUB_REPOSITORY" "$stage/$asset"
+          fi
+          gh release upload "$release" --repo "$GITHUB_REPOSITORY" --clobber "$stage/SHA256SUMS"
