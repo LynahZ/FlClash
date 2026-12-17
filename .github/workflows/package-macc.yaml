@@ -41,10 +41,10 @@ jobs:
   build:
     name: ${{ matrix.platform }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.macos_intel_only && '{"include":[{"platform":"macos","arch":"amd64","runner":"macos-15-intel"}]}' || '{"include":[{"platform":"macos","arch":"arm64","runner":"macos-26"},{"platform":"macos","arch":"amd64","runner":"macos-15-intel"},{"platform":"windows","arch":"amd64","runner":"windows-2022","flutter-channel":"master"},{"platform":"windows","arch":"arm64","runner":"windows-11-arm","flutter-channel":"master"},{"platform":"android","arch":"arm64","runner":"ubuntu-latest"}]}') }}
+      matrix: ${{ fromJSON(inputs.macos_intel_only && '{"include":[{"platform":"macos","arch":"amd64","runner":"macos-26"}]}' || '{"include":[{"platform":"macos","arch":"arm64","runner":"macos-26"},{"platform":"macos","arch":"amd64","runner":"macos-26"},{"platform":"windows","arch":"amd64","runner":"windows-2022","flutter-channel":"master"},{"platform":"windows","arch":"arm64","runner":"windows-11-arm","flutter-channel":"master"},{"platform":"android","arch":"arm64","runner":"ubuntu-latest"}]}') }}
 
     steps:
       - name: Enable Git long paths
