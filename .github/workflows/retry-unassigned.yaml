@@ -1,0 +1,49 @@
+name: Retry unassigned runners
+on:
+  workflow_run:
+    workflows: [Sync upstream stable release, build]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.repository == 'LynahZ/FlClash' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.run_attempt < 3 &&
+      contains(fromJSON('["failure","cancelled"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only jobs cancelled before runner allocation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          jobs=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100")
+          if ! jq -e '
+            .total_count == (.jobs | length) and
+            any(.jobs[]; .conclusion == "cancelled") and
+            all(.jobs[];
+              .conclusion == "success" or .conclusion == "skipped" or
+              (.conclusion == "cancelled" and (.runner_id // 0) == 0 and
+               (.steps | length) == 0))
+          ' <<< "$jobs" >/dev/null; then
+            exit 0
+          fi
+          sleep 60
+          gh api "$api" | jq -e --argjson attempt "$ATTEMPT" '
+            .status == "completed" and .run_attempt == $attempt
+          ' >/dev/null || exit 0
+          cancelled=$(jq '[.jobs[] | select(.conclusion == "cancelled") | .id]' <<< "$jobs")
+          if [[ $(jq length <<< "$cancelled") == 1 ]]; then
+            job=$(jq -r '.[0]' <<< "$cancelled")
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/jobs/$job/rerun"
+          else
+            gh api --method POST "$api/rerun-failed-jobs"
+          fi

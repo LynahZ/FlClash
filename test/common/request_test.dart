@@ -13,6 +13,8 @@ import 'package:fl_clash/common/request.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/release_url_adapter.dart';
+
 class _StalledHttpClient extends Fake implements HttpClient {
   @override
   Duration? connectionTimeout;
@@ -55,25 +57,6 @@ class _PathAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final answer = byPath[options.uri.path];
-    return answer == null ? ResponseBody.fromString('', 404) : answer();
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-class _UrlAdapter implements HttpClientAdapter {
-  _UrlAdapter(this.byUrl);
-
-  final Map<String, ResponseBody Function()> byUrl;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = byUrl['${options.uri.host}${options.uri.path}'];
     return answer == null ? ResponseBody.fromString('', 404) : answer();
   }
 
@@ -240,7 +223,7 @@ void main() {
     }
 
     Request requestAnswering(Map<String, ResponseBody Function()> byUrl) {
-      return Request()..dio.httpClientAdapter = _UrlAdapter(byUrl);
+      return Request()..dio.httpClientAdapter = ReleaseUrlAdapter(byUrl);
     }
 
     Map<String, Object> listed(
