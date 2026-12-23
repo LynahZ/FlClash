@@ -73,7 +73,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push && "$tag" != v0.9.7 ]]; then
             exit 1
           fi
-          git fetch --no-tags https://github.com/concord-net/FlClash.git "refs/tags/$tag"
+          git fetch --no-recurse-submodules --no-tags https://github.com/concord-net/FlClash.git "refs/tags/$tag"
           release=$(git rev-parse 'FETCH_HEAD^{commit}')
           bash .github/scripts/prepare-upstream-sync.sh "$release" "$tag" \
             https://github.com/concord-net/concord.git "$RUNNER_TEMP/upstream-sync"
@@ -204,7 +204,7 @@ jobs:
           HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
         run: |
           bundles="$RUNNER_TEMP/upstream-sync"
-          git fetch --no-tags "$bundles/application.bundle" HEAD:refs/sync/application
+          git fetch --no-recurse-submodules --no-tags "$bundles/application.bundle" HEAD:refs/sync/application
           if [[ "$HAS_SYNC_TOKEN" != true ]] &&
             ! git diff --quiet HEAD refs/sync/application -- .github/workflows; then
             echo "::error::The release changes workflows. Set UPSTREAM_SYNC_TOKEN with Contents and Workflows write access to this fork."
@@ -212,7 +212,7 @@ jobs:
           fi
           refs=("refs/sync/application:refs/heads/$DEFAULT_BRANCH")
           if [[ -f "$bundles/core.bundle" ]]; then
-            git fetch --no-tags "$bundles/core.bundle" HEAD:refs/sync/core
+            git fetch --no-recurse-submodules --no-tags "$bundles/core.bundle" HEAD:refs/sync/core
             refs+=(refs/sync/core:refs/heads/macc-concord)
           fi
           git push --atomic origin "${refs[@]}"
