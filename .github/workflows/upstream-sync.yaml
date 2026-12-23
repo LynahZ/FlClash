@@ -2,7 +2,7 @@ name: Sync upstream stable release
 
 on:
   schedule:
-    - cron: '23 1,13 * * *'
+    - cron: '23 1 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
