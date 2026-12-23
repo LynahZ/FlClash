@@ -1,9 +1,6 @@
 name: Sync upstream stable release
 
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/upstream-sync.yaml']
   schedule:
     - cron: '23 1 * * *'
   workflow_dispatch:
@@ -68,9 +65,6 @@ jobs:
           tag=$(node .github/scripts/select-upstream-release.js "$upstream_releases" "$fork_releases")
           if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::The latest upstream release has an unexpected tag."
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push && "$tag" != v0.9.7 ]]; then
             exit 1
           fi
           git fetch --no-recurse-submodules --no-tags https://github.com/concord-net/FlClash.git "refs/tags/$tag"
