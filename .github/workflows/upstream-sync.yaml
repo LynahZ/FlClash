@@ -1,6 +1,9 @@
 name: Sync upstream stable release
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upstream-sync.yaml']
   schedule:
     - cron: '23 1 * * *'
   workflow_dispatch:
@@ -67,6 +70,9 @@ jobs:
             echo "::error::The latest upstream release has an unexpected tag."
             exit 1
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$tag" != v0.9.7 ]]; then
+            exit 1
+          fi
           git fetch --no-tags https://github.com/concord-net/FlClash.git "refs/tags/$tag"
           release=$(git rev-parse 'FETCH_HEAD^{commit}')
           bash .github/scripts/prepare-upstream-sync.sh "$release" "$tag" \
@@ -118,6 +124,7 @@ jobs:
       - name: Check candidate Dart code
         if: steps.flutter.outcome == 'success'
         run: |
+          git submodule update --init -- plugins/prism_ui
           sudo apt-get install -y libgtk-3-dev
           flutter pub get
           dart format --output=none --set-exit-if-changed lib test tool plugins
