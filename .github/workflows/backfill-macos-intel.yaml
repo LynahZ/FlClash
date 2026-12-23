@@ -24,7 +24,7 @@ jobs:
       build_version: ${{ steps.version.outputs.build_version }}
       android_version_code: ${{ steps.version.outputs.android_version_code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Read the published release commit and upstream version
@@ -77,7 +77,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: FlClash-MACC-macos-amd64
           path: ${{ runner.temp }}/intel

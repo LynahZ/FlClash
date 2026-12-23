@@ -45,7 +45,7 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           submodules: true
@@ -165,7 +165,7 @@ jobs:
           echo "build_version=$version+$((upstream_code - 2000))" >> "$GITHUB_OUTPUT"
           echo "android_version_code=$upstream_code" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: steps.merge.outputs.candidate == 'true' && !inputs.dry_run
         with:
           name: upstream-sync-bundles
@@ -181,13 +181,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: upstream-sync-bundles
           path: ${{ runner.temp }}/upstream-sync
@@ -238,13 +238,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts/publish-macc-release.sh
           sparse-checkout-cone-mode: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: FlClash-MACC-*
           path: ${{ runner.temp }}/macc-artifacts
