@@ -1,5 +1,13 @@
 name: Retry unassigned runners
 on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        required: true
+        type: string
+      attempt:
+        required: true
+        type: string
   workflow_run:
     workflows: [Sync upstream stable release, build]
     types: [completed]
@@ -8,24 +16,41 @@ on:
 permissions:
   actions: write
 
+concurrency:
+  group: retry-${{ inputs.run_id || github.event.workflow_run.id }}-${{ inputs.attempt || github.event.workflow_run.run_attempt }}
+
 jobs:
   retry:
     if: >-
       github.repository == 'LynahZ/FlClash' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.run_attempt < 3 &&
-      contains(fromJSON('["failure","cancelled"]'), github.event.workflow_run.conclusion)
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       contains(fromJSON('["failure","cancelled"]'), github.event.workflow_run.conclusion))
     runs-on: ubuntu-latest
     steps:
       - name: Retry only jobs cancelled before runner allocation
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+          ATTEMPT: ${{ inputs.attempt || github.event.workflow_run.run_attempt }}
         shell: bash
         run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          (( ATTEMPT < 3 )) || exit 0
           api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          for delay in {1..20}; do
+            run=$(gh api "$api")
+            jq -e --arg repo "$GITHUB_REPOSITORY" --argjson attempt "$ATTEMPT" '
+              .head_repository.full_name == $repo and .head_branch == "main" and
+              (.path == ".github/workflows/upstream-sync.yaml" or .path == ".github/workflows/build.yaml") and
+              .run_attempt == $attempt
+            ' <<< "$run" >/dev/null || exit 0
+            [[ $(jq -r .status <<< "$run") == completed ]] && break
+            sleep 10
+          done
+          jq -e '.conclusion == "failure" or .conclusion == "cancelled"' <<< "$run" >/dev/null || exit 0
           jobs=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100")
+          jq '.jobs[] | {name, conclusion, runner_id, steps: (.steps | length)}' <<< "$jobs"
           if ! jq -e '
             .total_count == (.jobs | length) and
             any(.jobs[]; .conclusion == "cancelled") and

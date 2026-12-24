@@ -258,3 +258,20 @@ jobs:
           SOURCE_RUN: ${{ github.run_id }}
         run: |
           bash .github/scripts/publish-macc-release.sh "$RUNNER_TEMP/macc-artifacts" "$RUNNER_TEMP/macc-release"
+
+  recover:
+    needs: package
+    if: >-
+      !cancelled() && github.repository == 'LynahZ/FlClash' &&
+      github.ref == 'refs/heads/main' && github.run_attempt < 3 &&
+      (needs.package.result == 'failure' || needs.package.result == 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Check for unassigned package jobs after completion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run retry-unassigned.yaml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f run_id="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"
