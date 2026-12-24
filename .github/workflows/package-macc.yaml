@@ -40,7 +40,7 @@ env:
 jobs:
   build:
     name: ${{ matrix.platform }} ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos' && matrix.arch == 'arm64' && github.run_attempt > 1 && 'macos-15' || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -199,22 +199,24 @@ jobs:
         shell: bash
         run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --env stable --tag "$UPSTREAM_TAG"
 
-      - name: Verify the Intel DMG binaries
-        if: matrix.platform == 'macos' && matrix.arch == 'amd64'
+      - name: Verify the macOS DMG binaries
+        if: matrix.platform == 'macos'
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
         shell: bash
         run: |
           set -euo pipefail
           dmgs=(dist/*.dmg)
           [[ ${#dmgs[@]} -eq 1 ]]
-          mount="$RUNNER_TEMP/macc-intel-dmg"
+          mount="$RUNNER_TEMP/macc-macos-dmg"
           mkdir -p "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${dmgs[0]}"
           trap 'hdiutil detach "$mount"' EXIT
           apps=("$mount"/*.app)
           [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]]
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")
-          [[ $(lipo -archs "${apps[0]}/Contents/MacOS/$executable") == x86_64 ]]
-          [[ $(lipo -archs "${apps[0]}/Contents/MacOS/FlClashCore") == x86_64 ]]
+          [[ $(lipo -archs "${apps[0]}/Contents/MacOS/$executable") == "$EXPECTED_ARCH" ]]
+          [[ $(lipo -archs "${apps[0]}/Contents/MacOS/FlClashCore") == "$EXPECTED_ARCH" ]]
 
       - name: Verify the Android certificate, application ID and version
         if: matrix.platform == 'android'
